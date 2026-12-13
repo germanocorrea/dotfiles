@@ -74,3 +74,5 @@
 (when (modulep! :lang org)
   (package! phscroll
     :recipe (:local-repo "packages/phscroll")))
+
+(package! bison-mode)
