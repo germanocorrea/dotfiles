@@ -376,17 +376,20 @@ worktree, then offer to delete its branch."
   (switch-to-buffer buf))
 
 (defvar +persp-sidebar--claude-icons
-  '((working "nf-md-progress_clock" warning)
-    (blocked "nf-md-alert_circle"   error)
+  '((working "nf-md-progress_clock" font-lock-function-name-face)
+    (blocked "nf-md-alert_circle"   font-lock-keyword-face)
     (error   "nf-md-close_circle"   error)
     (done    "nf-md-check_circle"   success)
     (idle    "nf-md-sleep"          shadow))
   "Claude Code session state -> (ICON FACE).")
 
+(defun +persp-sidebar--claude-p (b)
+  (and (fboundp 'claude-code-ide--session-buffer-p)
+       (claude-code-ide--session-buffer-p b)))
+
 (defun +persp-sidebar--claude-label (b)
   "Return \"ICON NAME\" for Claude Code buffer B, or nil for other buffers."
-  (when (and (fboundp 'claude-code-ide--session-buffer-p)
-             (claude-code-ide--session-buffer-p b))
+  (when (+persp-sidebar--claude-p b)
     (let* ((title (and (boundp 'ghostel-title) (buffer-local-value 'ghostel-title b)))
            ;; Claude Code reports its state through OSC 7501, which
            ;; ghostel keeps as program status records.
@@ -394,8 +397,10 @@ worktree, then offer to delete its branch."
                            (ghostel-status-buffer-state
                             b '(blocked error done working idle)))
                       'idle))
-           (icon (alist-get state +persp-sidebar--claude-icons)))
-      (concat (nerd-icons-mdicon (car icon) :face (cadr icon))
+           (icon (alist-get state +persp-sidebar--claude-icons))
+           (glyph (nerd-icons-mdicon (car icon) :face (cadr icon))))
+      ;; nerd-icons sets `font-lock-face', which any `face' on the row hides.
+      (concat (propertize glyph 'face (get-text-property 0 'font-lock-face glyph))
               " "
               (if (and title (not (string-empty-p title)))
                   title
@@ -446,15 +451,23 @@ worktree, then offer to delete its branch."
       (insert indent "  "
               (nerd-icons-mdicon "nf-md-source_branch" :face 'font-lock-comment-face)
               " " (propertize branch 'face 'font-lock-comment-face) "\n"))
-    (dolist (b (+workspace-buffer-list (+workspace-get ws)))
-      (when (doom-real-buffer-p b)
+    (let ((bufs (seq-filter #'doom-real-buffer-p
+                            (+workspace-buffer-list (+workspace-get ws)))))
+      ;; Claude sessions first, then the other buffers.
+      (dolist (b (append (seq-filter #'+persp-sidebar--claude-p bufs)
+                         (seq-remove #'+persp-sidebar--claude-p bufs)))
         (insert indent "   ")
-        (insert-text-button
-         (or (+persp-sidebar--claude-label b) (buffer-name b))
-         'face (if (and active (eq b (window-buffer (get-mru-window nil nil t))))
-                   'highlight 'default)
-         'follow-link t
-         'action (lambda (_) (+persp-sidebar--goto-buffer ws b)))
+        (let ((beg (point)))
+          (insert (or (+persp-sidebar--claude-label b) (buffer-name b)))
+          ;; Appended, so the state icon keeps its own color.
+          (add-face-text-property
+           beg (point)
+           (if (and active (eq b (window-buffer (get-mru-window nil nil t))))
+               'highlight 'default)
+           t)
+          (make-text-button beg (point)
+                            'follow-link t
+                            'action (lambda (_) (+persp-sidebar--goto-buffer ws b))))
         (insert "\n")))))
 
 (defun +persp-sidebar--render (&rest _)
