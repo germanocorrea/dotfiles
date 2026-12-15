@@ -515,8 +515,10 @@ worktree, then offer to delete its branch."
 
 (defun +persp-sidebar--on-activate (&rest _)
   ;; persp-mode restores each workspace's own window layout, which
-  ;; drops the side window; put it back after the switch.
-  (run-at-time 0 nil #'+persp-sidebar--show))
+  ;; drops the side window; put it back after the switch. Not on a
+  ;; timer: one firing inside the `SPC p p' file prompt is undone when
+  ;; the minibuffer exits (`read-minibuffer-restore-windows').
+  (+persp-sidebar--show))
 
 (define-minor-mode +persp-sidebar-mode
   "Sidebar listing all workspaces and their buffers."
@@ -538,7 +540,79 @@ worktree, then offer to delete its branch."
   (add-hook 'ghostel-program-status-functions #'+persp-sidebar--schedule)
   (advice-add 'ghostel--update-title :after #'+persp-sidebar--schedule))
 
-(map! :leader :desc "Workspace sidebar" "t W" #'+persp-sidebar-mode)
+(defun +persp-sidebar/toggle ()
+  "Turn the sidebar off when visible, otherwise show it."
+  (interactive)
+  (if (and +persp-sidebar-mode
+           (not (get-buffer-window +persp-sidebar-buffer-name)))
+      (+persp-sidebar--show)
+    (+persp-sidebar-mode 'toggle)))
+
+(map! :leader :desc "Workspace sidebar" "t W" #'+persp-sidebar/toggle)
+
+;; SESSION PERSISTENCE
+;; Workspaces, buffers and Claude Code sessions survive a restart.
+(defun +claude--conversation-id (session)
+  "Current Claude conversation ID of SESSION's CLI, or nil."
+  ;; Claude Code keeps ~/.claude/sessions/<pid>.json current (undocumented).
+  (when-let* ((pid (claude-code-ide-mcp-session-cli-pid session))
+              (file (expand-file-name (format "~/.claude/sessions/%d.json" pid)))
+              ((file-readable-p file)))
+    (with-temp-buffer
+      (insert-file-contents file)
+      (alist-get 'sessionId (json-parse-buffer :object-type 'alist)))))
+
+(defun +claude--persp-save (buf tag _vars)
+  (when-let* ((session (bound-and-true-p claude-code-ide--session)))
+    (list tag (buffer-name buf)
+          `((dir . ,(claude-code-ide-mcp-session-project-dir session))
+            (instance . ,(claude-code-ide-mcp-session-instance-name session))
+            (id . ,(+claude--conversation-id session))))))
+
+(defun +claude--persp-load (savelist &rest _)
+  "Start the saved Claude session again, resuming its conversation."
+  (let-alist (nth 2 savelist)
+    (let ((name (nth 1 savelist)))
+      ;; A buffer in several workspaces is saved once per workspace.
+      (or (get-buffer name)
+          (with-demoted-errors "Claude session restore failed: %S"
+            (require 'claude-code-ide)
+            (let* ((default-directory .dir)
+                   ;; Claude writes no transcript for an empty conversation.
+                   (resume (and .id (file-expand-wildcards
+                                     (format "~/.claude/projects/*/%s.jsonl" .id))))
+                   (claude-code-ide-cli-extra-flags
+                    (if resume
+                        (concat claude-code-ide-cli-extra-flags " --resume " .id)
+                      claude-code-ide-cli-extra-flags))
+                   (current-prefix-arg (and .instance t)))
+              (cl-letf (((symbol-function 'claude-code-ide--read-instance-name)
+                         (lambda (&rest _) .instance))
+                        ;; Displaying it would add it to the workspace
+                        ;; that is current during the load.
+                        ((symbol-function 'claude-code-ide--display-buffer-in-side-window)
+                         #'ignore))
+                (claude-code-ide--start-session))
+              (get-buffer name)))))))
+
+(after! persp-mode
+  (persp-def-buffer-save/load
+   :mode 'ghostel-mode :tag-symbol 'def-claude-code-buffer
+   :save-function #'+claude--persp-save
+   :load-function #'+claude--persp-load)
+  ;; persp-mode saves after the `kill-emacs-hook' entries that kill the
+  ;; Claude processes and buffers; save before them instead.
+  (add-hook 'kill-emacs-hook
+            (defun +workspaces-save-early-h ()
+              (when persp-mode
+                (persp-asave-on-exit nil)
+                (setq persp-auto-save-opt 0)))
+            -90))
+
+(add-hook 'window-setup-hook
+          (defun +workspaces-restore-session-h ()
+            (doom/quickload-session t)
+            (+persp-sidebar-mode +1)))
 
 ;; AUTO CHANGE KEYBOARD LAYOUT ON INSERT MODE
 ;; Keyboard layouts:
