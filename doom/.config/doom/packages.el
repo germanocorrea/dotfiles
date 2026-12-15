@@ -76,3 +76,9 @@
     :recipe (:local-repo "packages/phscroll")))
 
 (package! bison-mode)
+
+(package! shell-maker)
+(package! acp)
+(package! agent-shell)
+(package! claude-code-ide
+  :recipe (:host github :repo "manzaltu/claude-code-ide.el"))

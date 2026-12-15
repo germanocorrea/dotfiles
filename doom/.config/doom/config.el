@@ -247,8 +247,46 @@
  indent-bars-display-on-blank-lines t)
 
 ;; TAB-BARS
-(setq centaur-tabs-style "wave")
+(setq centaur-tabs-style "chamfer")
+(setq centaur-tabs-height 32)
 (setq centaur-tabs-set-bar t)
+
+;; AGENT-SHELL
+(require 'acp)
+(require 'agent-shell)
+(use-package! agent-shell
+  :ensure t
+  :ensure-system-package
+  ((claude . "curl -fsSL https://claude.ai/install.sh | bash")
+   (claude-agent-acp . "npm install -g @agentclientprotocol/claude-agent-acp")))
+
+(setq agent-shell-anthropic-claude-environment
+      (agent-shell-make-environment-variables :inherit-env t))
+
+(setq agent-shell-anthropic-authentication
+      (agent-shell-anthropic-make-authentication :login t))
+
+(setq agent-shell-antigravity-authentication
+      (agent-shell-antigravity-make-authentication :login t))
+
+(setq agent-shell-preferred-agent-config (agent-shell-anthropic-make-claude-code-config))
+
+;; CLAUDE
+(use-package! claude-code-ide
+  :bind ("C-c C-'" . claude-code-ide-menu) ; Set your favorite keybinding
+  :config
+  (claude-code-ide-emacs-tools-setup)) ; Optionally enable Emacs MCP tools
+(setq claude-code-ide-terminal-backend 'ghostel)
+
+;; Custom tools for emacs claude mcp:
+;; (claude-code-ide-make-tool
+;;  :function #'function-name     ; The Emacs function to call
+;;  :name "tool_name"             ; Name for Claude to use (snake_case recommended)
+;;  :description "..."            ; Human-readable description
+;;  :args '((:name "param1"       ; List of argument specifications
+;;           :type string         ; Type: string, number, integer, boolean, etc.
+;;           :description "..."   ; What this parameter does
+;;           :optional t)))       ; Optional parameters marked with :optional t
 
 ;; AUTO CHANGE KEYBOARD LAYOUT ON INSERT MODE
 ;; Keyboard layouts:
