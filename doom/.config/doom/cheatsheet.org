@@ -4,8 +4,38 @@
 - =j= / =k= :: next / previous heading
 - =l= / =h= :: open all / fold all
 - =q= :: close
-* Workspaces
+* Navigation
+** Project
+- =SPC s p= :: search in project
+- =SPC s p= :: search in folder
+- =SPC s i= :: symbol search in file
+- =SPC c J= :: consult lsp symbols
+- =SPC s S= :: search project for symbol
+- =SPC SPC= :: find file
+- =SPC p a= :: add project
+- =SPC p p= :: open project
+- =g d= :: go to definition (local)
+- =g D= :: go to definition (global)
+** Editor
+- =C-b= :: up 1 page
+- =C-f= :: down 1 page
+- =C-y= :: up 1 line
+- =C-e= :: down 1 line
+- =C-u= :: up half page
+- =C-d= :: down half page
+- =H= :: top screen
+- =M= :: middle screen
+- =L= :: bottom screen
+- =%= :: matching char
+- =u= :: undo
+- =C-r= :: redo
+- =C-o= :: go back cursor (out)
+- =C-i= :: go forward cursor (in)
+- =M-d= :: multiselect
+* IDE
 - =SPC t W= :: workspace sidebar
+- =SPC f m= :: minimap
+- =SPC o t= :: toggle terminal
 ** Worktrees
 - =SPC TAB w= :: new worktree + Claude
 - =SPC TAB W= :: remove worktree
