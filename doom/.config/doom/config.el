@@ -295,6 +295,12 @@
                     (project (project-current)))
           (format "Project: %s" (expand-file-name (project-root project))))))
 
+;; Doom caches each project's file list (persistently). Files that agents,
+;; the shell or git create never enter it, so `SPC SPC' misses them. fd
+;; lists a project fast enough to skip the cache.
+(after! projectile
+  (setq projectile-enable-caching nil))
+
 ;; WORKTREES
 ;; Doom falls back to .project as projectile's dirconfig; tinyerp's .project is
 ;; Eclipse XML, so every line became an ignore rule and projectile warned.
