@@ -14,6 +14,12 @@
 ;;   Alternatively, press 'gd' (or 'C-c c d') on a module to browse its
 ;;   directory (for easy access to its source code).
 
+(defconst my/ubuntu-p
+  (with-temp-buffer
+    (ignore-errors (insert-file-contents "/etc/os-release"))
+    (and (re-search-forward "^ID=ubuntu$" nil t) t))
+  "Non-nil on the Ubuntu machine. Gates machine-specific modules and settings.")
+
 (doom! :input
        ;;bidi              ; (tfel ot) thgir etirw uoy gnipleh
        ;;chinese
@@ -81,7 +87,8 @@
        ;;eshell            ; the elisp shell that works everywhere
        ;;shell             ; simple shell REPL for Emacs
        ;;term              ; basic terminal emulator for Emacs
-       vterm             ; the best terminal emulation in Emacs
+       ;; vterm             ; the best terminal emulation in Emacs
+       ghostel
 
        :checkers
        syntax              ; tasing you for every semicolon you forget
@@ -158,7 +165,7 @@
        nix               ; I hereby declare "nix geht mehr!"
        ;;ocaml             ; an objective camel
        ;;odin              ; C, minus its footguns
-       (org +roam)               ; organize your plain life in plain text
+       (:unless my/ubuntu-p (org +roam)) ; organize your plain life in plain text
        (php +lsp)        ; perl's insecure younger brother
        ;;plantuml          ; diagrams for confusing people more
        ;;graphviz          ; diagrams for confusing yourself even more

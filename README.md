@@ -16,11 +16,11 @@ My personal dotfiles for the machines and distros I use. Public because at the f
 
 Distro-specific zsh configuration lives in `~/.zshrc_arch` / `~/.zshrc_ubuntu`, sourced from `.zshrc` based on `/etc/os-release`. For example, fzf key-bindings differ per distro because Ubuntu ships an older fzf than Arch.
 
-Most differences between Arch and Ubuntu involves configuring the whole desktop environment in Arch (Niri + Mako + Vicinae + xdg-portal-* + awww + swaylock + etc) and some personal applications (Zen Browser, etc). Ubuntu is focused mainly in configuring a development environment (nvim, doom emacs, LSPs, etc). Ubuntu even has an `ubuntu` branch because some dotfiles I still haven't made "distro aware" like ZSH, and they needed change (ex: I don't need org-mode in emacs in Ubuntu).
+Most differences between Arch and Ubuntu involve configuring the whole desktop environment in Arch (Niri + Mako + Vicinae + xdg-portal-* + awww + swaylock + etc) and some personal applications (Zen Browser, etc). Ubuntu is focused mainly on configuring a development environment (nvim, doom emacs, LSPs, etc). Ubuntu even has an `ubuntu` branch because some dotfiles I still haven't made "distro aware" like ZSH, and they needed change (ex: I don't need org-mode in emacs in Ubuntu).
 
-> IMPORTANT/KNOWN ISSUES:
-> - Some configuration is missing from both and currently I'm lazy to add them. Eventually will, but this repo concentrates most of what I tend to customize the most.
-> - I belive the way kewlfft.aur is configured or used in ansible is broken :)
+> **Known issues:**
+> - Some configuration is not tracked here yet. This repo covers what I customize the most.
+> - The `kewlfft.aur` setup in the Arch playbook is probably broken.
 
 First run:
 ```sh
@@ -34,11 +34,11 @@ updateansible
 
 ## How run.sh works
 - Detects the distribution (Arch/CachyOS or Ubuntu/Debian) and selects the matching playbook.
-- Checks if Ansible and it's prerequisites are installed for applying the playbook.
+- Checks if Ansible and its prerequisites are installed for applying the playbook.
   - For Arch/CachyOS, it installs through the distro's own repositories, and installs kewlfft.aur
 
-- Check if there is a dotfiles directory already. If there is, it commits everything that is uncommited and pushes everything unpushed.
-- Executes the playbook fetching it from github
+- Checks if there is a dotfiles directory already. If there is, it commits everything that is uncommitted and pushes everything unpushed.
+- Executes the playbook, fetching it from GitHub.
 
 ## ToDo
 - [ ] Use Nix for development packages

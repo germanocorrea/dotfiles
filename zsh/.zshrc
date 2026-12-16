@@ -13,7 +13,6 @@ export GDK_DEBUG=portals
 export QT_QPA_PLATFORMTHEME=xdgdesktopportal
 export GO_PATH=$HOME/go/bin
 export PATH=$PATH:~/.cargo/bin/:~/.local/bin:~/go/bin:~/.emacs.d/bin:~/.config/emacs/bin
-export _JAVA_OPTIONS="-Dsun.java2d.uiScale=2"
 
 DISABLE_AUTO_UPDATE="true"
 ZSH_THEME=lambda
