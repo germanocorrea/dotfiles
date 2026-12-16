@@ -1,0 +1,11 @@
+#+title: Cheatsheet
+
+* Cheatsheet
+- =j= / =k= :: next / previous heading
+- =l= / =h= :: open all / fold all
+- =q= :: close
+* Workspaces
+- =SPC t W= :: workspace sidebar
+** Worktrees
+- =SPC TAB w= :: new worktree + Claude
+- =SPC TAB W= :: remove worktree
