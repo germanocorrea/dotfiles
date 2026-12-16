@@ -72,9 +72,11 @@
 
 ;; LAYOUT & STYLE
 (setq display-line-numbers-type t)
-(if my/ubuntu-p
-    (add-to-list 'default-frame-alist '(undecorated . t))
-  (add-to-list 'default-frame-alist '(alpha-background . 85)))
+;; (if my/ubuntu-p
+;;     (add-to-list 'default-frame-alist '(undecorated . t))
+;;   (add-to-list 'default-frame-alist '(alpha-background . 85)))
+(add-to-list 'default-frame-alist '(undecorated . t))
+(add-to-list 'default-frame-alist '(alpha-background . 85))
 (setq doom-theme 'doom-jetbrains-islands-dark)
 (setq doom-font (font-spec :family "JetBrainsMono Nerd Font" :size 14))
 (use-package mixed-pitch
@@ -294,6 +296,12 @@
           (format "Project: %s" (expand-file-name (project-root project))))))
 
 ;; WORKTREES
+;; Doom falls back to .project as projectile's dirconfig; tinyerp's .project is
+;; Eclipse XML, so every line became an ignore rule and projectile warned.
+(after! projectile
+  (advice-remove 'projectile-dirconfig-file
+                 #'projectile-dirconfig-file@support-dotproject-file))
+
 (defun +worktree/new (branch)
   "Create BRANCH in <main worktree>/.claude/worktrees/, open it as a
 workspace and start a Claude Code session there."
