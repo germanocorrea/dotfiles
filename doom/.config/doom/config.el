@@ -563,6 +563,92 @@ worktree, then offer to delete its branch."
 
 (map! :leader :desc "Workspace sidebar" "t W" #'+persp-sidebar/toggle)
 
+;;; Keybinding cheatsheet: Org file in a right side window
+;; j/k walk the headings in document order. Only the path from the
+;; top-level heading to point stays open: each heading on it shows its
+;; text and its child headings. l opens all, h folds all, q closes.
+(defvar +cheatsheet-file (expand-file-name "cheatsheet.org" doom-user-dir))
+
+(defvar-local +cheatsheet--started nil
+  "Non-nil after the first heading is opened.")
+
+(defun +cheatsheet--reveal ()
+  "Fold all, then open each heading from the top level down to point."
+  (org-overview)
+  (org-back-to-heading t)
+  (let (path)
+    (save-excursion
+      (while (progn (push (point) path) (org-up-heading-safe))))
+    ;; Outermost first: unfolding a parent hides its children again.
+    (save-excursion
+      (dolist (pos path)
+        (goto-char pos)
+        (org-fold-show-children)
+        (org-fold-show-entry)))))
+
+(defun +cheatsheet/next ()
+  "Open the next heading in document order."
+  (interactive)
+  (when-let ((pos (save-excursion
+                    (if +cheatsheet--started
+                        (outline-next-heading)
+                      (goto-char (point-min))
+                      (if (org-at-heading-p) (point) (outline-next-heading))))))
+    (goto-char pos)
+    (setq +cheatsheet--started t)
+    (+cheatsheet--reveal)))
+
+(defun +cheatsheet/previous ()
+  "Open the previous heading in document order; before the first, fold all."
+  (interactive)
+  (when +cheatsheet--started
+    (if-let ((pos (save-excursion (outline-previous-heading))))
+        (progn (goto-char pos) (+cheatsheet--reveal))
+      (goto-char (point-min))
+      (org-overview)
+      (setq +cheatsheet--started nil))))
+
+(defun +cheatsheet/open-all ()
+  (interactive)
+  (org-fold-show-all))
+
+(defun +cheatsheet/fold-all ()
+  "Fold all and move to the top-level heading of point."
+  (interactive)
+  (org-overview)
+  (when +cheatsheet--started
+    (org-back-to-heading t)
+    (while (org-up-heading-safe))))
+
+(defun +cheatsheet/toggle ()
+  "Close the cheatsheet when visible, otherwise open it folded and select it."
+  (interactive)
+  (let* ((buf (find-file-noselect +cheatsheet-file))
+         (win (get-buffer-window buf)))
+    (if win
+        (delete-window win)
+      (with-current-buffer buf
+        (read-only-mode 1)
+        ;; Hide =, ~, * around text; the face stays. This buffer only.
+        (setq-local org-hide-emphasis-markers t)
+        (font-lock-flush)
+        (goto-char (point-min))
+        (org-overview)
+        (setq +cheatsheet--started nil)
+        (pcase-dolist (`(,key . ,cmd)
+                       '(("j" . +cheatsheet/next) ("<down>" . +cheatsheet/next)
+                         ("k" . +cheatsheet/previous) ("<up>" . +cheatsheet/previous)
+                         ("l" . +cheatsheet/open-all) ("<right>" . +cheatsheet/open-all)
+                         ("h" . +cheatsheet/fold-all) ("<left>" . +cheatsheet/fold-all)
+                         ("q" . +cheatsheet/toggle)))
+          (evil-local-set-key 'normal (kbd key) cmd)))
+      (select-window
+       (display-buffer-in-side-window
+        buf '((side . right) (slot . 0) (window-width . 45)
+              (preserve-size . (t . nil))))))))
+
+(map! :leader :desc "Keybinding cheatsheet" "t k" #'+cheatsheet/toggle)
+
 ;; SESSION PERSISTENCE
 ;; Workspaces, buffers and Claude Code sessions survive a restart.
 (defun +claude--conversation-id (session)
