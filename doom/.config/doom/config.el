@@ -298,8 +298,11 @@
 ;; Doom caches each project's file list (persistently). Files that agents,
 ;; the shell or git create never enter it, so `SPC SPC' misses them. fd
 ;; lists a project fast enough to skip the cache.
+;; Doom sets 'hybrid, which re-filters fd's output in elisp: 3 s on 75k
+;; files (tinyerp). 'alien passes the ignore rules to fd: 0.3 s, same list.
 (after! projectile
-  (setq projectile-enable-caching nil))
+  (setq projectile-enable-caching nil
+        projectile-indexing-method 'alien))
 
 ;; WORKTREES
 ;; Doom falls back to .project as projectile's dirconfig; tinyerp's .project is
@@ -307,6 +310,29 @@
 (after! projectile
   (advice-remove 'projectile-dirconfig-file
                  #'projectile-dirconfig-file@support-dotproject-file))
+
+(defun +worktree--main-checkout (dir)
+  "Checkout holding DIR: the part before /.claude/worktrees/, else DIR."
+  (if (string-match "\\`\\(.*?\\)/\\.claude/worktrees/" dir)
+      (match-string 1 dir)
+    dir))
+
+(defun +worktree--tinyerp-script (checkout name)
+  "tinyerp's worktree script NAME when CHECKOUT is tinyerp's main checkout."
+  (let ((script (expand-file-name (concat ".agents/skills/worktree/scripts/" name)
+                                  checkout)))
+    (and (equal (file-name-nondirectory (directory-file-name checkout)) "tinyerp")
+         (file-executable-p script)
+         script)))
+
+(defun +worktree--run (script &rest args)
+  "Run SCRIPT with ARGS and return its last output line."
+  (with-current-buffer (get-buffer-create "*worktree script*")
+    (erase-buffer)
+    (if (zerop (apply #'call-process script nil t nil args))
+        (car (last (split-string (buffer-string) "\n" t)))
+      (pop-to-buffer (current-buffer))
+      (user-error "%s failed" (file-name-nondirectory script)))))
 
 (defun +worktree/new (branch)
   "Create BRANCH in <main worktree>/.claude/worktrees/, open it as a
@@ -317,11 +343,17 @@ workspace and start a Claude Code session there."
     (user-error "Not in a git repository"))
   ;; The first worktree is the main one; nest there even when called
   ;; from inside another worktree.
-  (let ((dir (file-name-as-directory
-              (expand-file-name (concat ".claude/worktrees/"
-                                        (string-replace "/" "-" branch))
-                                (caar (magit-list-worktrees))))))
-    (unless (zerop (magit-call-git "worktree" "add" "-b" branch dir))
+  (let* ((script (+worktree--tinyerp-script
+                  (+worktree--main-checkout (magit-toplevel)) "criar.sh"))
+         (dir (file-name-as-directory
+               (if script
+                   ;; tinyerp's script picks the path and replicates local configs.
+                   (+worktree--run script branch)
+                 (expand-file-name (concat ".claude/worktrees/"
+                                           (string-replace "/" "-" branch))
+                                   (caar (magit-list-worktrees)))))))
+    (unless (or script
+                (zerop (magit-call-git "worktree" "add" "-b" branch dir)))
       (magit-process-buffer)
       (user-error "git worktree add failed"))
     (projectile-add-known-project dir)
@@ -344,7 +376,12 @@ worktree, then offer to delete its branch."
     (let* ((default-directory dir)
            (branch (magit-get-current-branch))
            (main (caar (magit-list-worktrees)))
-           (dirty (or (magit-anything-modified-p) (magit-untracked-files))))
+           (dirty (or (magit-anything-modified-p) (magit-untracked-files)))
+           (script (+worktree--tinyerp-script (+worktree--main-checkout dir)
+                                              "remover.sh")))
+      ;; tinyerp's script removes only clean worktrees.
+      (when (and script dirty)
+        (user-error "%s has uncommitted changes; commit or discard them first" ws))
       (unless (if dirty
                   (yes-or-no-p (format "%s has uncommitted changes. Remove anyway? " ws))
                 (y-or-n-p (format "Remove worktree %s? " ws)))
@@ -352,10 +389,13 @@ worktree, then offer to delete its branch."
       ;; Kill first: the Claude session must not outlive its directory.
       (+workspace/kill ws)
       (let ((default-directory main))
-        (unless (zerop (apply #'magit-call-git "worktree" "remove"
-                              (append (and dirty '("--force")) (list dir))))
-          (magit-process-buffer)
-          (user-error "git worktree remove failed"))
+        (if script
+            ;; Also frees the worktree's tinystack port.
+            (+worktree--run script (directory-file-name dir))
+          (unless (zerop (apply #'magit-call-git "worktree" "remove"
+                                (append (and dirty '("--force")) (list dir))))
+            (magit-process-buffer)
+            (user-error "git worktree remove failed")))
         (projectile-remove-known-project dir)
         (when (and branch (y-or-n-p (format "Delete branch %s? " branch)))
           (unless (or (zerop (magit-call-git "branch" "-d" branch))
@@ -750,3 +790,7 @@ worktree, then offer to delete its branch."
 ;;      (niri-set-layout niri-current-idx))
 ;;    )
 ;;  )
+
+;; LOCAL OVERRIDES
+;; Machine-specific config, not versioned (see .gitignore). Loaded last.
+(load (expand-file-name "local.el" doom-user-dir) 'noerror)
