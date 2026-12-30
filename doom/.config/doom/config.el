@@ -281,6 +281,22 @@
   (claude-code-ide-emacs-tools-setup)) ; Optionally enable Emacs MCP tools
 (setq claude-code-ide-terminal-backend 'ghostel)
 
+;; `solaire-mode' lightens non-file buffers; keep Claude as dark as code buffers.
+(defun +claude-code-ide-real-buffer-p ()
+  (string-prefix-p "*claude-code[" (buffer-name)))
+(after! solaire-mode
+  (add-function :before-until solaire-mode-real-buffer-fn
+                #'+claude-code-ide-real-buffer-p))
+
+;; Doom gives ghostel buffers the lighter solaire background.
+(add-hook 'solaire-global-mode-hook
+          (defun +ghostel-dark-background-h ()
+            (with-eval-after-load 'ghostel-faces
+              (dolist (fr (cons t (frame-list)))
+                (set-face-attribute 'ghostel-default fr :inherit 'default))))
+          ;; After Doom's `+ghostel-init-solaire-h'.
+          100)
+
 ;; Show sessions in the current window, as a centaur tab of their project.
 (setq claude-code-ide-use-side-window nil)
 (defun +claude-code-ide-same-window-a (fn buffer)
