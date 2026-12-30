@@ -10,4 +10,4 @@ vicinae/.local/share/*
 vicinae/**/*.db
 vicinae/**/.cache/*
 vicinae/**/cache/*
-
+doom/.config/doom/local.el
