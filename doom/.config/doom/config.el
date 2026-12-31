@@ -794,3 +794,7 @@ worktree, then offer to delete its branch."
 ;; LOCAL OVERRIDES
 ;; Machine-specific config, not versioned (see .gitignore). Loaded last.
 (load (expand-file-name "local.el" doom-user-dir) 'noerror)
+
+;; ultra-scroll throttling can corrupt `mode-line-format'.
+(after! ultra-scroll
+  (setq ultra-scroll-throttle-mode-line nil))
