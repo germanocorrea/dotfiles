@@ -305,6 +305,15 @@
     (funcall fn buffer)))
 (advice-add 'claude-code-ide--display-buffer-in-side-window
             :around #'+claude-code-ide-same-window-a)
+(defun +claude-code-ide-workspace-dir-a (fn)
+  "Use the workspace's project when the buffer on hand is not a real one.
+Dashboard, scratch and sidebar keep `default-directory' from somewhere else."
+  (if-let* (((not (doom-real-buffer-p (current-buffer))))
+            (root (+sidebar--root (+workspace-current-name))))
+      root
+    (funcall fn)))
+(advice-add 'claude-code-ide--get-working-directory
+            :around #'+claude-code-ide-workspace-dir-a)
 (setq centaur-tabs-custom-buffer-groups
       (lambda ()
         ;; Same group name as file buffers get from `centaur-tabs-project-name'.
