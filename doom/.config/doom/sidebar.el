@@ -1123,6 +1123,12 @@ unknown number as an error next to the data of the others."
   (interactive)
   (+sidebar--open '(:id (dashboard))))
 
+(defun +sidebar/magit ()
+  "Open the Magit status of the main window's project."
+  (interactive)
+  (select-window (+sidebar--main-window))
+  (call-interactively #'magit-status))
+
 (defface +sidebar-header-icon '((t :weight light))
   "Icons of the header line. No background, or they would not match it.")
 
@@ -1142,13 +1148,14 @@ unknown number as an error next to the data of the others."
   (concat
    (+sidebar--button (concat "  " (+sidebar--icon "nf-md-view_dashboard" '+sidebar-header-icon) "  Home  ")
                      "Dashboard" #'+sidebar/home)
-   (propertize " " 'display '(space :align-to (- right 17)))
+   (propertize " " 'display '(space :align-to (- right 23)))
    (mapconcat (pcase-lambda (`(,icon ,help ,command))
                 (+sidebar--button (concat " " (+sidebar--icon icon '+sidebar-header-icon) " ") help command))
               '(("nf-md-refresh" "Refresh from GitHub" +sidebar/refresh)
                 ("nf-md-plus_circle_outline" "Add issue" +sidebar/issue-add)
                 ("nf-md-folder_plus_outline" "New group" +sidebar/group-add)
-                ("nf-md-playlist_plus" "New todo" +sidebar/todo-add))
+                ("nf-md-playlist_plus" "New todo" +sidebar/todo-add)
+                ("nf-md-git" "Magit status" +sidebar/magit))
               " ")))
 
 (define-derived-mode +sidebar-view-mode special-mode "Sidebar"
