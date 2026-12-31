@@ -230,10 +230,11 @@
   (setq ediff-auto-refine 'on)
   )
 (custom-set-faces!
-  '(ediff-current-diff-A :inherit magit-diff-removed-highlight :foreground unspecified)
-  '(ediff-current-diff-B :inherit magit-diff-added-highlight :foreground unspecified)
-  '(ediff-fine-diff-A :inherit diff-refine-removed :foreground unspecified)
-  '(ediff-fine-diff-B :inherit diff-refine-added :foreground unspecified))
+  ;; No :inherit: the magit/diff faces set a foreground that hides the syntax colors.
+  `(ediff-current-diff-A :inherit unspecified :foreground unspecified :background ,(doom-blend 'red 'bg 0.2) :extend t)
+  `(ediff-current-diff-B :inherit unspecified :foreground unspecified :background ,(doom-blend 'green 'bg 0.2) :extend t)
+  `(ediff-fine-diff-A :inherit unspecified :foreground unspecified :background ,(doom-blend 'red 'bg 0.4))
+  `(ediff-fine-diff-B :inherit unspecified :foreground unspecified :background ,(doom-blend 'green 'bg 0.4)))
 (add-hook 'ediff-startup-hook #'scroll-all-mode)
 (add-hook 'ediff-quit-hook (lambda () (scroll-all-mode -1)))
 
@@ -280,6 +281,22 @@
   (claude-code-ide-emacs-tools-setup)) ; Optionally enable Emacs MCP tools
 (setq claude-code-ide-terminal-backend 'ghostel)
 
+;; `solaire-mode' lightens non-file buffers; keep Claude as dark as code buffers.
+(defun +claude-code-ide-real-buffer-p ()
+  (string-prefix-p "*claude-code[" (buffer-name)))
+(after! solaire-mode
+  (add-function :before-until solaire-mode-real-buffer-fn
+                #'+claude-code-ide-real-buffer-p))
+
+;; Doom gives ghostel buffers the lighter solaire background.
+(add-hook 'solaire-global-mode-hook
+          (defun +ghostel-dark-background-h ()
+            (with-eval-after-load 'ghostel-faces
+              (dolist (fr (cons t (frame-list)))
+                (set-face-attribute 'ghostel-default fr :inherit 'default))))
+          ;; After Doom's `+ghostel-init-solaire-h'.
+          100)
+
 ;; Show sessions in the current window, as a centaur tab of their project.
 (setq claude-code-ide-use-side-window nil)
 (defun +claude-code-ide-same-window-a (fn buffer)
@@ -288,6 +305,15 @@
     (funcall fn buffer)))
 (advice-add 'claude-code-ide--display-buffer-in-side-window
             :around #'+claude-code-ide-same-window-a)
+(defun +claude-code-ide-workspace-dir-a (fn)
+  "Use the workspace's project when the buffer on hand is not a real one.
+Dashboard, scratch and sidebar keep `default-directory' from somewhere else."
+  (if-let* (((not (doom-real-buffer-p (current-buffer))))
+            (root (+sidebar--root (+workspace-current-name))))
+      root
+    (funcall fn)))
+(advice-add 'claude-code-ide--get-working-directory
+            :around #'+claude-code-ide-workspace-dir-a)
 (setq centaur-tabs-custom-buffer-groups
       (lambda ()
         ;; Same group name as file buffers get from `centaur-tabs-project-name'.
@@ -416,206 +442,11 @@ worktree, then offer to delete its branch."
 ;;           :description "..."   ; What this parameter does
 ;;           :optional t)))       ; Optional parameters marked with :optional t
 
-;; WORKSPACES SIDEBAR
-;;; Workspace sidebar: lists every workspace and its buffers
-(defvar +persp-sidebar-buffer-name "*Workspaces*")
-(defvar +persp-sidebar-width 32)
-(defvar +persp-sidebar--timer nil)
-
-(defun +persp-sidebar--goto-buffer (ws buf)
-  (unless (equal ws (+workspace-current-name))
-    (+workspace-switch ws))
-  (when (window-parameter nil 'window-side)
-    (select-window (get-mru-window nil nil t)))
-  (switch-to-buffer buf))
-
-(defvar +persp-sidebar--claude-icons
-  '((working "nf-md-progress_clock" font-lock-function-name-face)
-    (blocked "nf-md-alert_circle"   font-lock-keyword-face)
-    (error   "nf-md-close_circle"   error)
-    (done    "nf-md-check_circle"   success)
-    (idle    "nf-md-sleep"          shadow))
-  "Claude Code session state -> (ICON FACE).")
-
-(defun +persp-sidebar--claude-p (b)
-  (and (fboundp 'claude-code-ide--session-buffer-p)
-       (claude-code-ide--session-buffer-p b)))
-
-(defun +persp-sidebar--claude-label (b)
-  "Return \"ICON NAME\" for Claude Code buffer B, or nil for other buffers."
-  (when (+persp-sidebar--claude-p b)
-    (let* ((title (and (boundp 'ghostel-title) (buffer-local-value 'ghostel-title b)))
-           ;; Claude Code reports its state through OSC 7501, which
-           ;; ghostel keeps as program status records.
-           (state (or (and (fboundp 'ghostel-status-buffer-state)
-                           (ghostel-status-buffer-state
-                            b '(blocked error done working idle)))
-                      'idle))
-           (icon (alist-get state +persp-sidebar--claude-icons))
-           (glyph (nerd-icons-mdicon (car icon) :face (cadr icon))))
-      ;; nerd-icons sets `font-lock-face', which any `face' on the row hides.
-      (concat (propertize glyph 'face (get-text-property 0 'font-lock-face glyph))
-              " "
-              (if (and title (not (string-empty-p title)))
-                  title
-                (claude-code-ide--session-display-name
-                 (claude-code-ide--buffer-session b)))))))
-
-(defun +persp-sidebar--root (ws)
-  "Project directory of workspace WS, or nil."
-  (when-let* ((persp (+workspace-get ws t))
-              (dir (or (persp-parameter '+workspace-project persp)
-                       ;; Workspaces recycled from "main" lack the parameter.
-                       (cl-some (lambda (b)
-                                  (and (doom-real-buffer-p b)
-                                       (doom-project-root
-                                        (buffer-local-value 'default-directory b))))
-                                (+workspace-buffer-list persp)))))
-    (file-name-as-directory (file-truename dir))))
-
-(defun +persp-sidebar--git-branch (root)
-  "Branch checked out in ROOT, short SHA when detached, or nil."
-  (when-let* ((dotgit (expand-file-name ".git" root))
-              (gitdir (cond ((file-directory-p dotgit) dotgit)
-                            ;; Worktrees have a .git file pointing at the gitdir.
-                            ((file-regular-p dotgit)
-                             (with-temp-buffer
-                               (insert-file-contents dotgit)
-                               (when (re-search-forward "^gitdir: \\(.+\\)$" nil t)
-                                 (expand-file-name (match-string 1) root))))))
-              (head (expand-file-name "HEAD" gitdir))
-              ((file-readable-p head)))
-    (with-temp-buffer
-      (insert-file-contents head)
-      (if (re-search-forward "^ref: refs/heads/\\(.+\\)$" nil t)
-          (match-string 1)
-        (buffer-substring 1 (min 8 (point-max)))))))
-
-(defun +persp-sidebar--insert-workspace (ws root depth current)
-  (let ((active (equal ws current))
-        (indent (make-string (* 2 depth) ?\s)))
-    (insert indent)
-    (insert-text-button
-     (concat (if active "● " "○ ") ws)
-     'face (if active 'font-lock-keyword-face 'bold)
-     'follow-link t
-     'action (lambda (_) (+workspace-switch ws) (+persp-sidebar--show)))
-    (insert "\n")
-    (when-let ((branch (and root (+persp-sidebar--git-branch root))))
-      (insert indent "  "
-              (nerd-icons-mdicon "nf-md-source_branch" :face 'font-lock-comment-face)
-              " " (propertize branch 'face 'font-lock-comment-face) "\n"))
-    (let ((bufs (seq-filter #'doom-real-buffer-p
-                            (+workspace-buffer-list (+workspace-get ws)))))
-      ;; Claude sessions first, then the other buffers.
-      (dolist (b (append (seq-filter #'+persp-sidebar--claude-p bufs)
-                         (seq-remove #'+persp-sidebar--claude-p bufs)))
-        (insert indent "   ")
-        (let ((beg (point)))
-          (insert (or (+persp-sidebar--claude-label b) (buffer-name b)))
-          ;; Appended, so the state icon keeps its own color.
-          (add-face-text-property
-           beg (point)
-           (if (and active (eq b (window-buffer (get-mru-window nil nil t))))
-               'highlight 'default)
-           t)
-          (make-text-button beg (point)
-                            'follow-link t
-                            'action (lambda (_) (+persp-sidebar--goto-buffer ws b))))
-        (insert "\n")))))
-
-(defun +persp-sidebar--render (&rest _)
-  (when-let ((sb (get-buffer +persp-sidebar-buffer-name)))
-    (with-current-buffer sb
-      (let* ((inhibit-read-only t)
-             (current (+workspace-current-name))
-             (pt (point))
-             (names (+workspace-list-names))
-             (roots (mapcar (lambda (ws) (cons ws (+persp-sidebar--root ws))) names))
-             ;; Parent = workspace with the deepest root strictly containing ours.
-             (parents
-              (mapcar
-               (lambda (entry)
-                 (let ((root (cdr entry)) best)
-                   (dolist (other roots)
-                     (let ((oroot (cdr other)))
-                       (when (and root oroot
-                                  (not (equal root oroot))
-                                  (string-prefix-p oroot root)
-                                  (> (length oroot) (length (or (cdr best) ""))))
-                         (setq best other))))
-                   (cons (car entry) (car best))))
-               roots)))
-        (erase-buffer)
-        (cl-labels ((walk (ws depth)
-                      (+persp-sidebar--insert-workspace
-                       ws (alist-get ws roots nil nil #'equal) depth current)
-                      (dolist (child names)
-                        (when (equal (alist-get child parents nil nil #'equal) ws)
-                          (walk child (1+ depth))))))
-          (dolist (ws names)
-            (unless (alist-get ws parents nil nil #'equal)
-              (walk ws 0))))
-        (goto-char (min pt (point-max)))))))
-
-(defun +persp-sidebar--schedule (&rest _)
-  (when (timerp +persp-sidebar--timer) (cancel-timer +persp-sidebar--timer))
-  (setq +persp-sidebar--timer
-        (run-with-idle-timer 0.15 nil #'+persp-sidebar--render)))
-
-(defun +persp-sidebar--show (&rest _)
-  (let ((sb (get-buffer-create +persp-sidebar-buffer-name)))
-    (with-current-buffer sb
-      (unless (derived-mode-p 'special-mode)
-        (special-mode)
-        (setq-local revert-buffer-function #'+persp-sidebar--render
-                    mode-line-format nil
-                    truncate-lines t)))
-    (+persp-sidebar--render)
-    (unless (get-buffer-window sb)
-      (display-buffer-in-side-window
-       sb `((side . left) (slot . 0)
-            (window-width . ,+persp-sidebar-width)
-            (preserve-size . (t . nil))
-            (window-parameters . ((no-delete-other-windows . t)
-                                  (no-other-window . t))))))))
-
-(defun +persp-sidebar--on-activate (&rest _)
-  ;; persp-mode restores each workspace's own window layout, which
-  ;; drops the side window; put it back after the switch. Not on a
-  ;; timer: one firing inside the `SPC p p' file prompt is undone when
-  ;; the minibuffer exits (`read-minibuffer-restore-windows').
-  (+persp-sidebar--show))
-
-(define-minor-mode +persp-sidebar-mode
-  "Sidebar listing all workspaces and their buffers."
-  :global t
-  (if +persp-sidebar-mode
-      (progn
-        (add-hook 'persp-activated-functions #'+persp-sidebar--on-activate)
-        (add-hook 'persp-renamed-functions #'+persp-sidebar--schedule)
-        (add-hook 'buffer-list-update-hook #'+persp-sidebar--schedule)
-        (+persp-sidebar--show))
-    (remove-hook 'persp-activated-functions #'+persp-sidebar--on-activate)
-    (remove-hook 'persp-renamed-functions #'+persp-sidebar--schedule)
-    (remove-hook 'buffer-list-update-hook #'+persp-sidebar--schedule)
-    (when-let ((w (get-buffer-window +persp-sidebar-buffer-name)))
-      (delete-window w))))
-
-;; Claude Code state and title changes do not touch the buffer list.
-(after! ghostel
-  (add-hook 'ghostel-program-status-functions #'+persp-sidebar--schedule)
-  (advice-add 'ghostel--update-title :after #'+persp-sidebar--schedule))
-
-(defun +persp-sidebar/toggle ()
-  "Turn the sidebar off when visible, otherwise show it."
-  (interactive)
-  (if (and +persp-sidebar-mode
-           (not (get-buffer-window +persp-sidebar-buffer-name)))
-      (+persp-sidebar--show)
-    (+persp-sidebar-mode 'toggle)))
-
-(map! :leader :desc "Workspace sidebar" "t W" #'+persp-sidebar/toggle)
+;; SIDEBAR - issues, workspaces and buffers
+(load! "sidebar")
+(map! :leader :desc "Workspace sidebar" "t W" #'+sidebar/toggle)
+(map! :leader :desc "Focus sidebar" "TAB o" #'+sidebar/focus)
+(load! "dashboard")
 
 ;;; Keybinding cheatsheet: Org file in a right side window
 ;; j/k walk the headings in document order. Only the path from the
@@ -765,7 +596,7 @@ worktree, then offer to delete its branch."
 (add-hook 'window-setup-hook
           (defun +workspaces-restore-session-h ()
             (doom/quickload-session t)
-            (+persp-sidebar-mode +1)))
+            (+sidebar-mode +1)))
 
 ;; AUTO CHANGE KEYBOARD LAYOUT ON INSERT MODE
 ;; Keyboard layouts:

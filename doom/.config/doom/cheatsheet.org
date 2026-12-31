@@ -36,6 +36,19 @@
 - =SPC t W= :: workspace sidebar
 - =SPC f m= :: minimap
 - =SPC o t= :: toggle terminal
+** Sidebar
+- =SPC TAB o= :: focus sidebar
+- =H= / click on Home :: open the dashboard
+- =RET= :: open issue, PR, workspace, buffer or todo
+- =TAB= :: collapse / expand
+- =m= :: move to issue or group (or drag)
+- =w= :: new worktree for issue
+- =c= :: new Claude session for issue
+- =a= / =d= :: add issue by number / remove it, a group or a todo
+- =t= / =x= :: new todo in issue or group / toggle done
+- =+= / =r= :: new group / rename group
+- =o= :: open in browser
+- =g= :: refresh from GitHub
 ** Worktrees
 - =SPC TAB w= :: new worktree + Claude
 - =SPC TAB W= :: remove worktree
